@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Arapça Manav Oyunu - Gelişmiş Görsel Sürüm</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        :root { --app-height: 100vh; }
+        body {
+            font-family: 'Cairo', sans-serif; margin: 0; padding: 0;
+            overflow: hidden; background-color: #f5f5f4;
+            touch-action: none; user-select: none;
+        }
+
+        #game-container {
+            width: 100vw; height: var(--app-height);
+            display: flex; flex-direction: column; position: relative;
+        }
+
+        .shelf-texture {
+            background-color: #8B4513;
+            background-image: linear-gradient(90deg, rgba(255,255,255,.05) 50%, transparent 50%);
+            background-size: 15px 15px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3);
+        }
+
+        .dragging-clone {
+            position: fixed; z-index: 9999; pointer-events: none;
+            transform: translate(-50%, -50%) scale(1.2) rotate(-5deg);
+            filter: drop-shadow(0 20px 13px rgba(0,0,0,0.4));
+            transition: transform 0.1s ease-out;
+        }
+
+        .drop-animation {
+            transition: all 0.4s cubic-bezier(0.5, 0, 0.5, 1) !important;
+            transform: translate(-50%, -50%) scale(0) !important; opacity: 0 !important;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-10px); }
+            40%, 80% { transform: translateX(10px); }
+        }
+        .shake-red {
+            animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+            border-color: #ef4444 !important; background-color: #fef2f2 !important;
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.5) !important;
+        }
+
+        @keyframes popGreen {
+            0% { transform: scale(1); box-shadow: 0 0 0px rgba(34, 197, 94, 0); }
+            50% { transform: scale(1.05); box-shadow: 0 0 30px rgba(34, 197, 94, 0.8); }
+            100% { transform: scale(1); box-shadow: 0 0 0px rgba(34, 197, 94, 0); }
+        }
+        .pop-green {
+            animation: popGreen 0.5s ease-out; border-color: #22c554 !important; background-color: #f0fdf4 !important;
+        }
+
+        .card-enter { animation: dropIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+        .card-leave { animation: zoomOut 0.3s ease-in forwards; }
+        
+        @keyframes dropIn { from { transform: translateY(-50px) scale(0.8); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
+        @keyframes zoomOut { from { transform: scale(1); opacity: 1; } to { transform: scale(0.5); opacity: 0; } }
+
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        
+        <div id="start-screen" class="absolute inset-0 bg-green-50 flex flex-col items-center justify-center p-4 z-50">
+            <div class="bg-white p-8 md:p-14 rounded-[2rem] shadow-2xl max-w-xl w-full text-center border-4 border-amber-600 relative overflow-hidden">
+                <div class="absolute top-0 right-0 w-full h-4 bg-amber-600"></div>
+                <h1 class="text-7xl mb-6">🏪</h1>
+                <h1 class="text-4xl md:text-5xl font-black text-amber-800 mb-6 leading-tight">سُوقُ الْخُضَارِ</h1>
+                <p class="text-gray-600 text-xl md:text-2xl mb-10 font-medium leading-relaxed">اِسْتَمِعْ إِلَى الصَّوْتِ، وَضَعِ الْمُنْتَجَ الصَّحِيحَ فِي السَّلَّةِ!</p>
+                <button onclick="Game.startGame()" class="bg-green-500 hover:bg-green-600 text-white text-3xl font-bold py-5 px-10 rounded-full shadow-lg transition-transform hover:scale-105 flex items-center justify-center gap-4 w-full cursor-pointer">
+                    <i data-lucide="play" class="rotate-180 w-8 h-8"></i> اِبْدَأ
+                </button>
+            </div>
+        </div>
+
+        <div id="playing-screen" class="hidden flex-col h-full w-full">
+            
+            <div class="shrink-0 w-full flex justify-between items-start p-4 relative z-20 h-[15vh] min-h-[120px]">
+                <div class="bg-white px-4 py-2 rounded-2xl shadow-md border-2 border-amber-200 flex items-center gap-2">
+                    <i data-lucide="trophy" class="text-amber-500 w-6 h-6 sm:w-8 sm:h-8"></i>
+                    <span id="score-text" class="font-black text-xl sm:text-3xl text-amber-700">0</span>
+                </div>
+
+                <div id="target-card-container" class="absolute left-1/2 transform -translate-x-1/2 top-2 flex flex-col items-center card-enter z-30">
+                    <div class="bg-amber-100 text-amber-800 text-sm sm:text-base font-bold px-6 py-1 rounded-t-xl shadow-sm">
+                        الْمُسْتَوَى <span id="level-text">1</span>
+                        <span class="ml-2 text-xs text-amber-600 border-r border-amber-300 pr-2" id="progress-text">0/0</span>
+                    </div>
+                    <div class="bg-white px-6 py-3 sm:py-4 rounded-2xl shadow-xl border-b-4 border-amber-300 flex items-center gap-4 min-w-[200px] sm:min-w-[280px] justify-center">
+                         <button onclick="Game.playCurrentTargetAudio()" class="bg-amber-100 hover:bg-amber-200 text-amber-700 p-2 sm:p-3 rounded-full transition-colors active:scale-90">
+                             <i data-lucide="volume-2" class="w-6 h-6 sm:w-8 sm:h-8"></i>
+                         </button>
+                         <span id="target-word" class="font-black text-3xl sm:text-5xl text-gray-800 tracking-wide pb-1">...</span>
+                    </div>
+                </div>
+
+                <div class="flex gap-1 bg-white/80 p-2 rounded-full shadow-sm" id="lives-container"></div>
+            </div>
+
+            <div class="flex-1 w-full flex flex-col justify-evenly items-center z-0 relative pb-4 overflow-hidden">
+                <div id="shelves-container" class="w-[95%] sm:w-[85%] max-w-[900px] h-[90%] flex flex-col justify-around relative">
+                </div>
+            </div>
+
+            <div class="shrink-0 w-full h-[15vh] min-h-[120px] bg-stone-300 flex justify-center items-center z-30 shadow-[0_-10px_20px_rgba(0,0,0,0.1)] border-t-4 border-stone-400 relative">
+                <div id="cart-target" class="relative w-64 sm:w-80 h-[85%] bg-white/95 rounded-[1.5rem] border-[5px] sm:border-[8px] border-stone-500 flex items-center justify-center transition-all duration-300 shadow-inner">
+                    <i id="cart-icon" data-lucide="shopping-cart" class="w-12 h-12 sm:w-16 sm:h-16 text-stone-400"></i>
+                    
+                    <div id="cart-items" class="absolute bottom-2 flex gap-1 items-end pointer-events-none opacity-90 overflow-hidden px-4 w-full justify-center"></div>
+                    
+                    <i id="cart-check" data-lucide="check" class="hidden absolute -top-8 w-12 h-12 text-green-500 bg-white rounded-full p-1 border-4 border-green-500 z-30 shadow-md"></i>
+                    <i id="cart-x" data-lucide="x" class="hidden absolute -top-8 w-12 h-12 text-red-500 bg-white rounded-full p-1 border-4 border-red-500 z-30 shadow-md"></i>
+                </div>
+            </div>
+        </div>
+
+        <div id="result-screen" class="hidden absolute inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+            <div class="bg-white p-10 md:p-14 rounded-[2rem] shadow-2xl max-w-xl w-full text-center border-4 border-amber-500 transform transition-transform scale-0" id="result-modal">
+                <div id="result-icon-container" class="flex justify-center mb-6"></div>
+                <h2 id="result-title" class="text-4xl md:text-5xl font-black mb-6 text-gray-800"></h2>
+                <div class="bg-gray-100 p-8 rounded-3xl mb-10 border-2 border-gray-200">
+                    <p class="text-gray-500 font-bold mb-3 text-xl">الْمَجْمُوعُ الْكُلِّيُّ (Skor)</p>
+                    <p id="result-score" class="text-7xl font-black text-amber-600">0</p>
+                </div>
+                <div id="result-buttons"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const SoundFX = {
+            playTone(freq, type, duration, vol=0.1) {
+                if(audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type; osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                osc.start(); osc.stop(audioCtx.currentTime + duration);
+            },
+            success() { this.playTone(523.25, 'sine', 0.1, 0.2); setTimeout(() => this.playTone(659.25, 'sine', 0.2, 0.2), 100); setTimeout(() => this.playTone(783.99, 'sine', 0.4, 0.2), 200); },
+            error() { this.playTone(150, 'sawtooth', 0.3, 0.3); setTimeout(() => this.playTone(120, 'sawtooth', 0.4, 0.3), 150); },
+            pop() { this.playTone(400, 'sine', 0.1, 0.1); setTimeout(() => this.playTone(600, 'sine', 0.1, 0.1), 50); }
+        };
+    </script>
+
+    <script>
+        // 52 Ürünlük Tam Görsel ve Ses Veritabanı
+        const productsDB = [
+            { id: 1, ar: 'أَنَانَاس', image: 'ananas.png', audio: 'ananas.mp3' },
+            { id: 2, ar: 'كُمَّثَرى', image: 'armut.png', audio: 'armut.mp3' },
+            { id: 3, ar: 'أَفُوكَادُو', image: 'avakado.png', audio: 'avakado.mp3' },
+            { id: 4, ar: 'سَفَرْجَل', image: 'ayva.png', audio: 'ayva.mp3' },
+            { id: 5, ar: 'بَامِيَة', image: 'bamya.png', audio: 'bamya.mp3' },
+            { id: 6, ar: 'بَازِلَّاء', image: 'bezelye.png', audio: 'bezelye.mp3' },
+            { id: 7, ar: 'فُلْفُل', image: 'biber.png', audio: 'biber.mp3' },
+            { id: 8, ar: 'بُرُوكُولِي', image: 'burokoli.png', audio: 'burokoli.mp3' },
+            { id: 9, ar: 'فَرَاوِلَة', image: 'cilek.png', audio: 'cilek.mp3' },
+            { id: 11, ar: 'طَمَاطِم', image: 'domates.png', audio: 'domates.mp3' },
+            { id: 12, ar: 'تُوت', image: 'dut.png', audio: 'dut.mp3' },
+            { id: 13, ar: 'تُفَّاحَة', image: 'elma.png', audio: 'elma.mp3' },
+            { id: 14, ar: 'بَرْقُوق', image: 'erik.png', audio: 'erik.mp3' },
+            { id: 15, ar: 'فَاصُولْيَاء', image: 'fasulye.png', audio: 'fasulye.mp3' },
+            { id: 16, ar: 'جِرِيب فْرُوت', image: 'greyfurt.png', audio: 'greyfurt.mp3' },
+            { id: 17, ar: 'جَزَر', image: 'havuc.png', audio: 'havuc.mp3' },
+            { id: 18, ar: 'جَوْزُ الْهِنْدِ', image: 'hindistan_cevizi.png', audio: 'hindistan_cevizi.mp3' },
+            { id: 19, ar: 'تَمْر', image: 'hurma.png', audio: 'hurma.mp3' },
+            { id: 20, ar: 'تِين', image: 'incir.png', audio: 'incir.mp3' },
+            { id: 21, ar: 'سَبَانِخ', image: 'ispanak.png', audio: 'ispanak.mp3' },
+            { id: 22, ar: 'كُوسَا', image: 'kabak.png', audio: 'kabak.mp3' },
+            { id: 23, ar: 'قَرْنَبِيط', image: 'karnibahar.png', audio: 'karnibahar.mp3' },
+            { id: 24, ar: 'بِطِّيخ', image: 'karpuz.png', audio: 'karpuz.mp3' },
+            { id: 25, ar: 'شَمَّام', image: 'kavun.png', audio: 'kavun.mp3' },
+            { id: 26, ar: 'مِشْمِش', image: 'kayisi.png', audio: 'kayisi.mp3' },
+            { id: 27, ar: 'كَرَفْس', image: 'kereviz.png', audio: 'kereviz.mp3' },
+            { id: 28, ar: 'كَرَز', image: 'kiraz.png', audio: 'kiraz.mp3' },
+            { id: 29, ar: 'كِيوِي', image: 'kivi.png', audio: 'kivi.mp3' },
+            { id: 30, ar: 'مَلْفُوف', image: 'lahana.png', audio: 'lahana.mp3' },
+            { id: 31, ar: 'لَيْمُون', image: 'limon.png', audio: 'limon.mp3' },
+            { id: 32, ar: 'يُوسُفِيّ', image: 'mandalina.png', audio: 'mandalina.mp3' },
+            { id: 33, ar: 'فِطْر', image: 'mantar.png', audio: 'mantar.mp3' },
+            { id: 34, ar: 'خَسّ', image: 'marul.png', audio: 'marul.mp3' },
+            { id: 35, ar: 'بَقْدُونِس', image: 'maydonoz.png', audio: 'maydonoz.mp3' },
+            { id: 36, ar: 'ذُرَة', image: 'misir.png', audio: 'misir.mp3' },
+            { id: 37, ar: 'مَوْز', image: 'muz.png', audio: 'muz.mp3' },
+            { id: 38, ar: 'نَعْنَاع', image: 'nane.png', audio: 'nane.mp3' },
+            { id: 39, ar: 'رُمَّان', image: 'nar.png', audio: 'nar.mp3' },
+            { id: 40, ar: 'بَطَاطِس', image: 'patates.png', audio: 'patates.mp3' },
+            { id: 41, ar: 'بَاذِنْجَان', image: 'patlican.png', audio: 'patlican.mp3' },
+            { id: 42, ar: 'كُرَّاث', image: 'pirasa.png', audio: 'pirasa.mp3' },
+            { id: 43, ar: 'بُرْتُقَال', image: 'portakal.png', audio: 'portakal.mp3' },
+            { id: 44, ar: 'خِيَار', image: 'salatalik.png', audio: 'salatalik.mp3' },
+            { id: 45, ar: 'لِفْت', image: 'salgam.png', audio: 'salgam.mp3' },
+            { id: 46, ar: 'ثُوم', image: 'sarimsak.png', audio: 'sarimsak.mp3' },
+            { id: 47, ar: 'خَوْخ', image: 'seftali.png', audio: 'seftali.mp3' },
+            { id: 48, ar: 'بَصَل', image: 'sogan.png', audio: 'sogan.mp3' },
+            { id: 49, ar: 'فُجْل', image: 'turp.png', audio: 'turp.mp3' },
+            { id: 50, ar: 'عِنَب', image: 'uzum.png', audio: 'uzum.mp3' },
+            { id: 52, ar: 'زَيْتُون', image: 'zeytin.png', audio: 'zeytin.mp3' }
+        ];
+
+        const Game = {
+            level: 1, score: 0, lives: 3, maxDisplay: 18,
+            levelGoalCount: 0, foundCount: 0,
+            onShelf: [], remainingToSpawn: [], currentTarget: null, slotElements: [],
+            
+            showScreen(id) {
+                ['start', 'playing', 'result'].forEach(s => document.getElementById(s + '-screen').classList.add('hidden'));
+                const el = document.getElementById(id + '-screen');
+                el.classList.remove('hidden');
+                if(id === 'playing') el.classList.add('flex');
+            },
+
+            startGame() {
+                if(audioCtx.state === 'suspended') audioCtx.resume();
+                this.score = 0;
+                this.startLevel(1);
+            },
+
+            startLevel(lvl) {
+                this.level = lvl;
+                this.lives = 3;
+                this.foundCount = 0;
+                document.getElementById('cart-items').innerHTML = '';
+                
+                const shuffledAll = [...productsDB].sort(() => 0.5 - Math.random());
+                
+                // Benzersiz Görsel Filtresi (Aynı görselin tesadüfen iki kere rafta çıkmasını engeller)
+                const uniquePool = [];
+                const usedImages = new Set();
+                for (const prod of shuffledAll) {
+                    if (!usedImages.has(prod.image)) {
+                        usedImages.add(prod.image);
+                        uniquePool.push(prod);
+                    }
+                }
+                
+                let goal = Math.floor(this.maxDisplay * 1.6);
+                this.levelGoalCount = Math.min(goal, uniquePool.length); 
+                
+                const pool = uniquePool.slice(0, this.levelGoalCount);
+                
+                this.onShelf = pool.slice(0, this.maxDisplay); 
+                this.remainingToSpawn = pool.slice(this.maxDisplay); 
+                
+                this.updateUI();
+                this.renderShelvesLayout();
+                this.showScreen('playing');
+                
+                setTimeout(() => this.pickNextTarget(), 800);
+            },
+
+            playLocalAudio(audioFileName) {
+                const folder = Math.random() < 0.5 ? 'female' : 'male';
+                const audio = new Audio(`./${folder}/${audioFileName}`);
+                audio.play().catch(e => console.warn("Ses çalınamadı:", e));
+            },
+            
+            playCurrentTargetAudio() {
+                if(this.currentTarget) this.playLocalAudio(this.currentTarget.audio);
+            },
+
+            updateUI() {
+                document.getElementById('score-text').innerText = this.score;
+                document.getElementById('level-text').innerText = this.level;
+                document.getElementById('progress-text').innerText = `${this.foundCount}/${this.levelGoalCount}`;
+
+                const livesContainer = document.getElementById('lives-container');
+                livesContainer.innerHTML = '';
+                for(let i=0; i<3; i++) {
+                    livesContainer.innerHTML += `<i data-lucide="heart" class="w-6 h-6 sm:w-8 sm:h-8 ${i < this.lives ? 'fill-red-500 text-red-500' : 'fill-gray-200 text-gray-300'}"></i>`;
+                }
+                lucide.createIcons();
+            },
+
+            pickNextTarget() {
+                const available = this.onShelf.filter(p => p !== null);
+                if(available.length === 0) return;
+                
+                this.currentTarget = available[Math.floor(Math.random() * available.length)];
+                
+                const card = document.getElementById('target-card-container');
+                card.classList.remove('card-leave');
+                card.classList.add('card-enter');
+                
+                document.getElementById('target-word').innerText = this.currentTarget.ar;
+                this.playCurrentTargetAudio();
+            },
+
+            renderShelvesLayout() {
+                const container = document.getElementById('shelves-container');
+                container.innerHTML = '';
+                this.slotElements = [];
+
+                for(let i = 0; i < 3; i++) {
+                    const rowDiv = document.createElement('div');
+                    rowDiv.className = "relative w-full flex justify-around items-end h-[30%]";
+                    rowDiv.innerHTML = `
+                        <div class="absolute bottom-0 w-[105%] h-3 sm:h-5 shelf-texture rounded-sm z-0 left-1/2 transform -translate-x-1/2"></div>
+                        <div class="absolute bottom-1 w-[105%] h-4 sm:h-5 bg-amber-800/20 z-0 left-1/2 transform -translate-x-1/2"></div>
+                    `;
+                    for(let j = 0; j < 6; j++) {
+                        const slotIndex = i * 6 + j;
+                        const slotContainer = document.createElement('div');
+                        // Yuva boyutları (görseller bu alanın içine sığacak şekilde küçültülecek)
+                        slotContainer.className = "relative z-10 w-12 h-12 sm:w-20 sm:h-20 flex items-center justify-center";
+                        rowDiv.appendChild(slotContainer);
+                        this.slotElements.push(slotContainer);
+                        this.renderSlotItem(slotIndex, this.onShelf[slotIndex]);
+                    }
+                    container.appendChild(rowDiv);
+                }
+            },
+
+            renderSlotItem(index, product) {
+                const slot = this.slotElements[index];
+                slot.innerHTML = ''; 
+                if(product) {
+                    const prodDiv = document.createElement('div');
+                    prodDiv.className = "w-full h-full flex items-center justify-center select-none cursor-grab transition-transform duration-200 hover:scale-110 active:scale-95";
+                    
+                    // GERÇEK GÖRSEL (PNG) KULLANIMI - object-contain ile taşma önlendi
+                    prodDiv.innerHTML = `<img src="images/${product.image}" alt="${product.ar}" class="w-full h-full object-contain drop-shadow-md select-none pointer-events-none" style="-webkit-user-drag: none; user-drag: none;">`;
+                    
+                    prodDiv.addEventListener('pointerdown', (e) => DragEngine.startDrag(e, product, prodDiv, index));
+                    slot.appendChild(prodDiv);
+                }
+            },
+
+            evaluateDrop(product, droppedSlotIndex) {
+                const cartDiv = document.getElementById('cart-target');
+                const cartIcon = document.getElementById('cart-icon');
+
+                if (this.currentTarget && product.id === this.currentTarget.id) {
+                    this.foundCount++;
+                    this.score += 10;
+                    SoundFX.success();
+                    
+                    cartDiv.classList.add('pop-green');
+                    cartIcon.classList.replace('text-stone-400', 'text-green-600');
+                    document.getElementById('cart-check').classList.remove('hidden');
+                    
+                    // Sepete PNG görseli eklendi
+                    const cartItems = document.getElementById('cart-items');
+                    cartItems.innerHTML += `<img src="images/${product.image}" class="w-8 h-8 sm:w-12 sm:h-12 object-contain drop-shadow-sm" style="transform: rotate(${Math.random() * 40 - 20}deg)">`;
+                    if(cartItems.children.length > 5) cartItems.removeChild(cartItems.firstElementChild);
+
+                    document.getElementById('target-card-container').classList.replace('card-enter', 'card-leave');
+
+                    if(this.remainingToSpawn.length > 0) {
+                        const newProd = this.remainingToSpawn.shift();
+                        this.onShelf[droppedSlotIndex] = newProd;
+                        this.renderSlotItem(droppedSlotIndex, newProd);
+                    } else {
+                        this.onShelf[droppedSlotIndex] = null;
+                    }
+
+                    this.updateUI();
+
+                    setTimeout(() => {
+                        cartDiv.classList.remove('pop-green');
+                        cartIcon.classList.replace('text-green-600', 'text-stone-400');
+                        document.getElementById('cart-check').classList.add('hidden');
+                        
+                        if (this.foundCount >= this.levelGoalCount) {
+                            this.endGame('levelComplete');
+                        } else {
+                            this.pickNextTarget();
+                        }
+                    }, 600);
+
+                } else {
+                    SoundFX.error();
+                    this.lives--;
+                    this.updateUI();
+
+                    cartDiv.classList.add('shake-red');
+                    cartIcon.classList.replace('text-stone-400', 'text-red-600');
+                    document.getElementById('cart-x').classList.remove('hidden');
+                    
+                    this.renderSlotItem(droppedSlotIndex, product);
+
+                    setTimeout(() => {
+                        cartDiv.classList.remove('shake-red');
+                        cartIcon.classList.replace('text-red-600', 'text-stone-400');
+                        document.getElementById('cart-x').classList.add('hidden');
+                        if (this.lives <= 0) this.endGame('gameover');
+                    }, 500);
+                }
+            },
+
+            endGame(status) {
+                this.showScreen('result');
+                const modal = document.getElementById('result-modal');
+                setTimeout(() => modal.classList.replace('scale-0', 'scale-100'), 50);
+
+                const iconCont = document.getElementById('result-icon-container');
+                const title = document.getElementById('result-title');
+                const btnCont = document.getElementById('result-buttons');
+                
+                document.getElementById('result-score').innerText = this.score;
+
+                if (status === 'levelComplete') {
+                    SoundFX.success();
+                    iconCont.innerHTML = `<i data-lucide="shopping-cart" class="w-24 h-24 text-green-500"></i>`;
+                    title.innerText = `رَائِع! اِكْتَمَلَ الْمُسْتَوَى ${this.level}`;
+                    btnCont.innerHTML = `<button onclick="Game.startLevel(${this.level + 1})" class="bg-green-500 hover:bg-green-600 text-white text-2xl font-bold py-4 px-8 rounded-full w-full flex items-center justify-center gap-2">الْمُسْتَوَى التَّالِي <i data-lucide="play" class="rotate-180"></i></button>`;
+                } else {
+                    iconCont.innerHTML = `<i data-lucide="alert-circle" class="w-24 h-24 text-red-500"></i>`;
+                    title.innerText = 'اِنْتَهَتِ اللِّعْبَةُ!';
+                    btnCont.innerHTML = `<button onclick="Game.startGame()" class="bg-amber-500 hover:bg-amber-600 text-white text-2xl font-bold py-4 px-8 rounded-full w-full flex items-center justify-center gap-2"><i data-lucide="refresh-cw"></i> اِلْعَبْ مَرَّةً أُخْرَى</button>`;
+                }
+                lucide.createIcons();
+            }
+        };
+
+        const DragEngine = {
+            isDragging: false, draggedProduct: null, cloneElement: null, slotIndex: null,
+            
+            startDrag(e, product, element, index) {
+                if(e.cancelable) e.preventDefault();
+                SoundFX.pop();
+                
+                this.isDragging = true;
+                this.draggedProduct = product;
+                this.slotIndex = index;
+
+                const clone = element.cloneNode(true);
+                // Klonlanan elementin CSS boyutlarını sürükleme animasyonuna uygun hale getirme
+                clone.classList.remove('w-full', 'h-full');
+                clone.classList.add('w-16', 'h-16', 'sm:w-24', 'sm:h-24'); 
+                clone.className += ` dragging-clone`;
+                
+                clone.style.left = e.clientX + 'px';
+                clone.style.top = e.clientY + 'px';
+                document.body.appendChild(clone);
+                
+                this.cloneElement = clone;
+                element.style.opacity = '0'; 
+
+                window.addEventListener('pointermove', this.moveDrag);
+                window.addEventListener('pointerup', this.endDrag);
+            },
+
+            moveDrag(e) {
+                if(!DragEngine.isDragging) return;
+                if(e.cancelable) e.preventDefault();
+                DragEngine.cloneElement.style.left = e.clientX + 'px';
+                DragEngine.cloneElement.style.top = e.clientY + 'px';
+            },
+
+            endDrag(e) {
+                if(!DragEngine.isDragging) return;
+                DragEngine.isDragging = false;
+                
+                window.removeEventListener('pointermove', DragEngine.moveDrag);
+                window.removeEventListener('pointerup', DragEngine.endDrag);
+
+                const cartDiv = document.getElementById('cart-target');
+                const rect = cartDiv.getBoundingClientRect();
+                const isInCart = (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom);
+
+                const clone = DragEngine.cloneElement;
+                if (isInCart) {
+                    clone.style.left = (rect.left + rect.width / 2) + 'px';
+                    clone.style.top = (rect.top + rect.height / 2) + 'px';
+                    clone.classList.add('drop-animation');
+                    
+                    setTimeout(() => {
+                        if(clone.parentNode) clone.parentNode.removeChild(clone);
+                        Game.evaluateDrop(DragEngine.draggedProduct, DragEngine.slotIndex);
+                    }, 400); 
+                } else {
+                    if(clone.parentNode) clone.parentNode.removeChild(clone);
+                    Game.renderSlotItem(DragEngine.slotIndex, DragEngine.draggedProduct); 
+                }
+            }
+        };
+
+        lucide.createIcons();
+        window.addEventListener('resize', () => document.documentElement.style.setProperty('--app-height', `${window.innerHeight}px`));
+        document.documentElement.style.setProperty('--app-height', `${window.innerHeight}px`);
+
+    </script>
+</body>
+</html>

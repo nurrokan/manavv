@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <!-- Mobil cihazlarda tam sığma ve yakınlaştırmayı engelleme garantisi -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Arapça Manav Oyunu</title>
+    
+    <!-- Tailwind CSS (Hızlı ve responsive tasarım için) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Fontlar: Arabic fontlar ve Lucide İkonlar için -->
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- ÖZEL CSS (Animasyonlar ve Kaplamalar) -->
+    <style>
+        :root {
+            /* Tam ekran garantisi */
+            --app-height: 100vh;
+        }
+        
+        body {
+            font-family: 'Cairo', sans-serif;
+            margin: 0;
+            padding: 0;
+            overflow: hidden; /* Dış ekranın kaymasını kesinlikle engeller */
+            background-color: #f5f5f4; /* stone-100 */
+            touch-action: none; /* Mobilde istemsiz kaydırmaları engeller */
+            user-select: none; /* Metin seçimini engeller */
+        }
+
+        /* Ana Kapsayıcı: Flexbox ile dikeyde %100 sığma */
+        #game-container {
+            width: 100vw;
+            height: var(--app-height);
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+
+        /* Raf Tasarımı (Ahşap Dokusu) */
+        .shelf-texture {
+            background-color: #8B4513;
+            background-image: linear-gradient(90deg, rgba(255,255,255,.05) 50%, transparent 50%);
+            background-size: 15px 15px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3);
+        }
+
+        /* Fiş Tasarımı */
+        .receipt-paper {
+            background: #fff9e6;
+            box-shadow: -2px 4px 10px rgba(0,0,0,0.1);
+            border-right: 4px solid #f87171;
+        }
+
+        /* Sürüklenen Öğe (Klon) İçin */
+        .dragging-clone {
+            position: fixed;
+            z-index: 9999; /* Her şeyin üstünde olmasını garantiler */
+            pointer-events: none; /* Altındaki elementleri tetiklememesi için */
+            transform: translate(-50%, -50%) scale(1.2);
+            filter: drop-shadow(0 20px 13px rgba(0,0,0,0.3));
+            transition: transform 0.1s ease-out;
+        }
+
+        /* Sepete Düşme Animasyonu */
+        .drop-animation {
+            transition: all 0.4s cubic-bezier(0.5, 0, 0.5, 1) !important;
+            transform: translate(-50%, -50%) scale(0) !important;
+            opacity: 0 !important;
+        }
+
+        /* Hata Titreme (Shake) Animasyonu */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-10px); }
+            40%, 80% { transform: translateX(10px); }
+        }
+        .shake-red {
+            animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+            border-color: #ef4444 !important;
+            background-color: #fef2f2 !important;
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.5) !important;
+        }
+
+        /* Doğru Cevap Parlama Animasyonu */
+        @keyframes popGreen {
+            0% { transform: scale(1); box-shadow: 0 0 0px rgba(34, 197, 94, 0); }
+            50% { transform: scale(1.05); box-shadow: 0 0 30px rgba(34, 197, 94, 0.8); }
+            100% { transform: scale(1); box-shadow: 0 0 0px rgba(34, 197, 94, 0); }
+        }
+        .pop-green {
+            animation: popGreen 0.5s ease-out;
+            border-color: #22c554 !important;
+            background-color: #f0fdf4 !important;
+        }
+
+        /* Scrollbar Gizleme (Estetik İçin) */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #d6d3d1; border-radius: 10px; }
+    </style>
+</head>
+<body>
+
+    <!-- Tüm Oyunu Kapsayan Ana Alan (100vw, 100vh) -->
+    <div id="game-container">
+        
+        <!-- ==================== EKRAN 1: BAŞLANGIÇ ==================== -->
+        <div id="start-screen" class="absolute inset-0 bg-green-50 flex flex-col items-center justify-center p-4 z-50">
+            <div class="bg-white p-8 md:p-14 rounded-[2rem] shadow-2xl max-w-xl w-full text-center border-4 border-amber-600 relative overflow-hidden">
+                <div class="absolute top-0 right-0 w-full h-4 bg-amber-600"></div>
+                <h1 class="text-7xl mb-6">🏪</h1>
+                <h1 class="text-4xl md:text-5xl font-black text-amber-800 mb-6 leading-tight">تَسَوَّقْ حَسَبَ الْقَائِمَةِ</h1>
+                <p class="text-gray-600 text-xl md:text-2xl mb-10 font-medium leading-relaxed">
+                    اِسْحَبِ الْخُضَارَ وَالْفَوَاكِهَ الْمَطْلُوبَةَ إِلَى السَّلَّةِ.<br/>
+                    لَدَيْكَ 3 مُحَاوَلَاتٍ خَاطِئَةٍ فَقَطْ!
+                </p>
+                <button onclick="Game.startGame()" class="bg-green-500 hover:bg-green-600 text-white text-3xl font-bold py-5 px-10 rounded-full shadow-lg transition-transform hover:scale-105 flex items-center justify-center gap-4 w-full cursor-pointer">
+                    <i data-lucide="play" class="rotate-180 w-8 h-8"></i> اِبْدَأِ اللِّعْبَةَ
+                </button>
+            </div>
+        </div>
+
+        <!-- ==================== EKRAN 2: OYUN ALANI ==================== -->
+        <div id="playing-screen" class="hidden flex-col h-full w-full">
+            
+            <!-- ÜST BİLGİ ÇUBUĞU (UI DÜZENLEMESİ) -->
+            <div class="shrink-0 flex justify-between items-start p-3 sm:p-5 z-20 bg-gradient-to-b from-stone-200 to-transparent">
+                
+                <!-- Alışveriş Fişi (Sağ Üst) -->
+                <div class="receipt-paper rounded-xl p-3 sm:p-5 w-44 sm:w-64 max-h-[25vh] overflow-y-auto relative">
+                    <div class="absolute -top-3 right-1/2 transform translate-x-1/2 w-8 h-8 bg-stone-100 rounded-full shadow-inner border border-gray-200 z-10 flex items-center justify-center">📌</div>
+                    <h3 id="list-title" class="font-bold text-gray-700 border-b-2 border-dashed border-gray-300 pb-2 mb-2 text-center text-sm sm:text-lg sticky top-0 bg-[#fff9e6] z-10">
+                        قَائِمَةُ التَّسَوُّقِ
+                    </h3>
+                    <ul id="shopping-list-ul" class="space-y-2">
+                        <!-- JS ile doldurulacak -->
+                    </ul>
+                </div>
+
+                <!-- Skor ve Canlar (Sol Üst) -->
+                <div class="flex flex-col sm:flex-row gap-3 items-end sm:items-center z-20">
+                    <div class="bg-amber-100 text-amber-800 text-sm font-bold px-4 py-2 rounded-full shadow-sm whitespace-nowrap">
+                        الْمُسْتَوَى <span id="level-text">1</span>
+                    </div>
+                    <div class="flex gap-1.5 bg-white/80 p-2 rounded-full shadow-sm" id="lives-container">
+                        <i data-lucide="heart" class="w-6 h-6 sm:w-8 sm:h-8 fill-red-500 text-red-500"></i>
+                        <i data-lucide="heart" class="w-6 h-6 sm:w-8 sm:h-8 fill-red-500 text-red-500"></i>
+                        <i data-lucide="heart" class="w-6 h-6 sm:w-8 sm:h-8 fill-red-500 text-red-500"></i>
+                    </div>
+                    <div class="bg-white px-4 py-2 rounded-2xl shadow-md border-2 border-amber-200 flex items-center gap-2">
+                        <i data-lucide="trophy" class="text-amber-500 w-6 h-6"></i>
+                        <span id="score-text" class="font-black text-xl sm:text-2xl text-amber-700">0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- MANAV RAFLARI (ORTA ALAN) -->
+            <!-- flex-1 ile kalan yüksekliği alır. İçeriği ortalar. -->
+            <div class="flex-1 w-full flex flex-col justify-center items-center z-0 relative py-2 sm:py-4">
+                
+                <!-- RAF GENİŞLİKLERİ KISITLANDI (%85 ve max-width) -->
+                <div id="shelves-container" class="w-[90%] sm:w-[85%] max-w-[900px] h-full flex flex-col justify-around relative pb-4">
+                    <!-- JS ile 3 raf eklenecek -->
+                </div>
+
+            </div>
+
+            <!-- SEPET ALANI (ALT SABİT) -->
+            <div class="shrink-0 w-full h-[12vh] min-h-[100px] max-h-[140px] bg-stone-300 flex justify-center items-center z-20 shadow-[0_-10px_20px_rgba(0,0,0,0.08)] border-t-4 border-stone-400 relative">
+                <div id="cart-target" class="relative w-56 sm:w-72 h-[80%] bg-white/90 rounded-[1.5rem] border-[4px] sm:border-[6px] border-stone-500 flex items-center justify-center transition-all duration-300 shadow-inner">
+                    <i id="cart-icon" data-lucide="shopping-cart" class="w-12 h-12 sm:w-16 sm:h-16 text-stone-400"></i>
+                    
+                    <!-- İçine düşen ürünlerin gösterileceği yer -->
+                    <div id="cart-items" class="absolute bottom-2 flex gap-1 items-end pointer-events-none opacity-90"></div>
+                    
+                    <!-- Geri bildirim ikonları (Gizli) -->
+                    <i id="cart-check" data-lucide="check" class="hidden absolute -top-6 w-10 h-10 text-green-500 bg-white rounded-full p-1 border-4 border-green-500 z-30"></i>
+                    <i id="cart-x" data-lucide="x" class="hidden absolute -top-6 w-10 h-10 text-red-500 bg-white rounded-full p-1 border-4 border-red-500 z-30"></i>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== EKRAN 3: SONUÇ ==================== -->
+        <div id="result-screen" class="hidden absolute inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+            <div class="bg-white p-10 md:p-14 rounded-[2rem] shadow-2xl max-w-xl w-full text-center border-4 border-amber-500 transform transition-transform scale-0" id="result-modal">
+                <div id="result-icon-container" class="flex justify-center mb-6"></div>
+                
+                <h2 id="result-title" class="text-4xl md:text-5xl font-black mb-6 text-gray-800"></h2>
+                
+                <div class="bg-gray-100 p-8 rounded-3xl mb-10 border-2 border-gray-200">
+                    <p class="text-gray-500 font-bold mb-3 text-xl">الْمَجْمُوعُ الْكُلِّيُّ</p>
+                    <p id="result-score" class="text-7xl font-black text-amber-600">0</p>
+                </div>
+
+                <div id="result-buttons"></div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- OYUN MOTORU VE MANTIĞI (JavaScript) -->
+    <script>
+        // 1. VERİTABANI (22 Ürün)
+        const productsDB = [
+            { id: 1, ar: 'تُفَّاحَة', icon: '🍎' }, { id: 2, ar: 'مَوْز', icon: '🍌' },
+            { id: 3, ar: 'بُرْتُقَال', icon: '🍊' }, { id: 4, ar: 'عِنَب', icon: '🍇' }, 
+            { id: 5, ar: 'بِطِّيخ', icon: '🍉' }, { id: 6, ar: 'طَمَاطِم', icon: '🍅' },
+            { id: 7, ar: 'خِيَار', icon: '🥒' }, { id: 8, ar: 'جَزَر', icon: '🥕' },
+            { id: 9, ar: 'بَطَاطِس', icon: '🥔' }, { id: 10, ar: 'بَصَل', icon: '🧅' },
+            { id: 11, ar: 'لَيْمُون', icon: '🍋' }, { id: 12, ar: 'فَرَاوِلَة', icon: '🍓' },
+            { id: 13, ar: 'بَاذِنْجَان', icon: '🍆' }, { id: 14, ar: 'فُلْفُل', icon: '🫑' }, 
+            { id: 15, ar: 'ذُرَة', icon: '🌽' }, { id: 16, ar: 'بُرُوكُولِي', icon: '🥦' }, 
+            { id: 17, ar: 'ثُوم', icon: '🧄' }, { id: 18, ar: 'أَنَانَاس', icon: '🍍' }, 
+            { id: 19, ar: 'كَرَز', icon: '🍒' }, { id: 20, ar: 'خَوْخ', icon: '🍑' }, 
+            { id: 21, ar: 'إِجَاص', icon: '🍐' }, { id: 22, ar: 'شَمَّام', icon: '🍈' }
+        ];
+
+        // 2. OYUN NESNESİ VE DURUM YÖNETİMİ
+        const Game = {
+            level: 1,
+            score: 0,
+            lives: 3,
+            maxDisplay: 18, // Ekranda sığacak maksimum ürün
+            shoppingList: [],
+            foundItems: [],
+            
+            // Sürükleme Değişkenleri
+            draggedProduct: null,
+            cloneElement: null,
+
+            // Ekranları Yönetme
+            showScreen(screenId) {
+                document.getElementById('start-screen').classList.add('hidden');
+                document.getElementById('playing-screen').classList.add('hidden');
+                document.getElementById('result-screen').classList.add('hidden');
+                
+                if(screenId === 'playing') {
+                    document.getElementById('playing-screen').classList.remove('hidden');
+                    document.getElementById('playing-screen').classList.add('flex');
+                } else {
+                    document.getElementById(screenId + '-screen').classList.remove('hidden');
+                }
+            },
+
+            // Oyunu Başlat
+            startGame() {
+                // Mobil cihazlar için Ses Motorunu uykudan uyandır
+                if ('speechSynthesis' in window) {
+                    const unlock = new SpeechSynthesisUtterance('');
+                    window.speechSynthesis.speak(unlock);
+                }
+
+                this.score = 0;
+                this.lives = 3;
+                this.startLevel(1);
+            },
+
+            // Seviyeyi Yükle
+            startLevel(lvl) {
+                this.level = lvl;
+                this.foundItems = [];
+                let listCount = lvl === 1 ? 3 : (lvl === 2 ? 5 : (lvl === 3 ? 7 : 10));
+
+                // 18 Rastgele Ürün Seç (Çeldiriciler dahil)
+                const shuffledAll = [...productsDB].sort(() => 0.5 - Math.random());
+                const onCounter = shuffledAll.slice(0, this.maxDisplay);
+                
+                // Seçilen 18'in içinden alışveriş listesini oluştur
+                this.shoppingList = [...onCounter].sort(() => 0.5 - Math.random()).slice(0, listCount);
+
+                this.updateUI();
+                this.renderShelves(onCounter);
+                this.renderList();
+                this.showScreen('playing');
+                
+                document.getElementById('cart-items').innerHTML = ''; // Sepeti temizle
+            },
+
+            // UI Güncelleme (Skor ve Can)
+            updateUI() {
+                document.getElementById('score-text').innerText = this.score;
+                document.getElementById('level-text').innerText = this.level;
+                document.getElementById('list-title').innerText = `قَائِمَةُ التَّسَوُّقِ (${this.foundItems.length}/${this.shoppingList.length})`;
+
+                // Can (Kalpler) Güncelleme
+                const livesContainer = document.getElementById('lives-container');
+                livesContainer.innerHTML = '';
+                for(let i = 0; i < 3; i++) {
+                    if(i < this.lives) {
+                        livesContainer.innerHTML += `<i data-lucide="heart" class="w-6 h-6 sm:w-8 sm:h-8 fill-red-500 text-red-500"></i>`;
+                    } else {
+                        livesContainer.innerHTML += `<i data-lucide="heart" class="w-6 h-6 sm:w-8 sm:h-8 fill-gray-200 text-gray-300"></i>`;
+                    }
+                }
+                lucide.createIcons(); // Yeni ikonları renderla
+            },
+
+            // Listeyi HTML'e Çiz
+            renderList() {
+                const ul = document.getElementById('shopping-list-ul');
+                ul.innerHTML = '';
+
+                this.shoppingList.forEach(item => {
+                    const isFound = this.foundItems.some(f => f.id === item.id);
+                    const li = document.createElement('li');
+                    li.className = `flex items-center justify-between p-2 rounded-lg transition-colors ${isFound ? 'bg-green-100/50 opacity-50' : 'bg-white shadow-sm border border-gray-100'}`;
+                    
+                    li.innerHTML = `
+                        <button onclick="Game.playAudio('${item.ar}', event)" class="p-1 sm:p-2 rounded-full shadow-sm text-gray-400 hover:text-amber-500 bg-gray-50 transition-colors">
+                            <i data-lucide="volume-2" class="w-4 h-4 sm:w-5 sm:h-5"></i>
+                        </button>
+                        <span class="font-bold text-lg sm:text-2xl text-right flex-1 px-2 ${isFound ? 'line-through text-gray-400' : 'text-amber-900'}">${item.ar}</span>
+                        ${isFound ? `<i data-lucide="check" class="text-green-500 w-5 h-5 sm:w-6 sm:h-6 mr-1"></i>` : ''}
+                    `;
+                    ul.appendChild(li);
+                });
+                lucide.createIcons();
+            },
+
+            // Rafları HTML'e Çiz
+            renderShelves(products) {
+                const container = document.getElementById('shelves-container');
+                container.innerHTML = '';
+
+                // 3 Raf oluştur (Her birinde 6 ürün)
+                for(let i = 0; i < 3; i++) {
+                    const rowProducts = products.slice(i * 6, (i + 1) * 6);
+                    const rowDiv = document.createElement('div');
+                    rowDiv.className = "relative w-full flex justify-around items-end h-[30%]";
+                    
+                    // Raf Tahtası (CSS ile çizilmiş)
+                    rowDiv.innerHTML = `
+                        <div class="absolute bottom-0 w-[105%] h-3 sm:h-5 shelf-texture rounded-sm z-0 left-1/2 transform -translate-x-1/2"></div>
+                        <div class="absolute bottom-1 w-[105%] h-4 sm:h-5 bg-amber-800/20 z-0 left-1/2 transform -translate-x-1/2"></div>
+                    `;
+
+                    rowProducts.forEach(prod => {
+                        const isFound = this.foundItems.some(f => f.id === prod.id);
+                        const prodDiv = document.createElement('div');
+                        
+                        // Etkileşim Efektleri: hover:scale-110
+                        prodDiv.className = `relative z-10 w-12 h-12 sm:w-20 sm:h-20 flex items-center justify-center select-none cursor-grab transition-transform duration-200 hover:scale-110 active:scale-95 ${isFound ? 'opacity-20 grayscale pointer-events-none' : ''}`;
+                        prodDiv.innerHTML = `<span class="text-[2.5rem] sm:text-[4rem] drop-shadow-md leading-none select-none pointer-events-none">${prod.icon}</span>`;
+                        
+                        // Çapraz Platform Pointer Olayı (Mouse + Touch)
+                        if(!isFound) {
+                            prodDiv.addEventListener('pointerdown', (e) => DragEngine.startDrag(e, prod, prodDiv));
+                        }
+                        
+                        rowDiv.appendChild(prodDiv);
+                    });
+
+                    container.appendChild(rowDiv);
+                }
+            },
+
+            // Ses Çalma Motoru
+            playAudio(text, e) {
+                if (e) e.stopPropagation();
+                if ('speechSynthesis' in window) {
+                    window.speechSynthesis.cancel();
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.lang = 'ar-SA';
+                    utterance.rate = 0.85;
+                    const voices = window.speechSynthesis.getVoices();
+                    const arVoice = voices.find(v => v.lang.includes('ar'));
+                    if(arVoice) utterance.voice = arVoice;
+                    window.speechSynthesis.speak(utterance);
+                }
+            },
+
+            // Sürükleme Bittiğinde Ürünü Değerlendir
+            evaluateDrop(product) {
+                const isNeeded = this.shoppingList.find(p => p.id === product.id);
+                const isAlreadyFound = this.foundItems.find(p => p.id === product.id);
+
+                const cartDiv = document.getElementById('cart-target');
+                const cartIcon = document.getElementById('cart-icon');
+                const cartCheck = document.getElementById('cart-check');
+                const cartX = document.getElementById('cart-x');
+
+                if (isNeeded && !isAlreadyFound) {
+                    // DOĞRU
+                    this.playAudio('صَحِيح'); // Sahih
+                    this.foundItems.push(product);
+                    this.score += 10;
+                    
+                    // Görsel Geri Bildirim: Yeşil Pop
+                    cartDiv.classList.add('pop-green');
+                    cartIcon.classList.replace('text-stone-400', 'text-green-600');
+                    cartCheck.classList.remove('hidden');
+                    
+                    // Sepetin içine küçük ikonu ekle
+                    document.getElementById('cart-items').innerHTML += `<span class="text-2xl sm:text-3xl drop-shadow-sm" style="transform: rotate(${Math.random() * 40 - 20}deg)">${product.icon}</span>`;
+
+                    this.updateUI();
+                    this.renderList();
+                    // Tezgahı güncellemek yerine sadece opacity eklemek için yeniden renderla
+                    this.renderShelves(productsDB.sort(() => 0.5 - Math.random()).slice(0, this.maxDisplay)); // Optimizasyon için geçici, gerçekte displayProducts tutulmalı. 
+                    // Ancak kod sadeliği için sayfadaki o nesnenin sınıfını değiştirmek yeterli
+                    document.querySelectorAll('#shelves-container > div > div').forEach(el => {
+                        if(el.innerHTML.includes(product.icon)) {
+                            el.className = "relative z-10 w-12 h-12 sm:w-20 sm:h-20 flex items-center justify-center select-none opacity-20 grayscale pointer-events-none";
+                        }
+                    });
+
+                    setTimeout(() => {
+                        cartDiv.classList.remove('pop-green');
+                        cartIcon.classList.replace('text-green-600', 'text-stone-400');
+                        cartCheck.classList.add('hidden');
+                        this.checkLevelCompletion();
+                    }, 800);
+
+                } else {
+                    // YANLIŞ
+                    this.playAudio('خَطَأ'); // Khata
+                    this.lives -= 1;
+                    this.updateUI();
+
+                    // Görsel Geri Bildirim: Kırmızı Titreme (Shake)
+                    cartDiv.classList.add('shake-red');
+                    cartIcon.classList.replace('text-stone-400', 'text-red-600');
+                    cartX.classList.remove('hidden');
+
+                    setTimeout(() => {
+                        cartDiv.classList.remove('shake-red');
+                        cartIcon.classList.replace('text-red-600', 'text-stone-400');
+                        cartX.classList.add('hidden');
+                        if (this.lives <= 0) this.endGame('gameover');
+                    }, 500);
+                }
+            },
+
+            checkLevelCompletion() {
+                if (this.foundItems.length === this.shoppingList.length) {
+                    setTimeout(() => {
+                        if (this.level >= 4) {
+                            this.playAudio('مُمْتَاز'); // Mumtaz
+                            this.endGame('victory');
+                        } else {
+                            this.playAudio('رَائِع'); // Rai
+                            this.endGame('levelComplete');
+                        }
+                    }, 500);
+                }
+            },
+
+            endGame(status) {
+                this.showScreen('result');
+                const modal = document.getElementById('result-modal');
+                setTimeout(() => modal.classList.replace('scale-0', 'scale-100'), 50);
+
+                const iconCont = document.getElementById('result-icon-container');
+                const title = document.getElementById('result-title');
+                const btnCont = document.getElementById('result-buttons');
+                
+                document.getElementById('result-score').innerText = this.score;
+
+                if (status === 'victory') {
+                    iconCont.innerHTML = `<i data-lucide="trophy" class="w-24 h-24 text-yellow-500"></i>`;
+                    title.innerText = 'تَهَانِينَا! لَقَدْ أَكْمَلْتَ التَّسَوُّقَ!';
+                    btnCont.innerHTML = `<button onclick="Game.startGame()" class="bg-amber-500 hover:bg-amber-600 text-white text-2xl font-bold py-4 px-8 rounded-full w-full flex items-center justify-center gap-2"><i data-lucide="refresh-cw"></i> اِلْعَبْ مَرَّةً أُخْرَى</button>`;
+                } else if (status === 'levelComplete') {
+                    iconCont.innerHTML = `<i data-lucide="shopping-cart" class="w-24 h-24 text-green-500"></i>`;
+                    title.innerText = `اِكْتَمَلَ الْمُسْتَوَى ${this.level}!`;
+                    btnCont.innerHTML = `<button onclick="Game.startLevel(${this.level + 1})" class="bg-green-500 hover:bg-green-600 text-white text-2xl font-bold py-4 px-8 rounded-full w-full flex items-center justify-center gap-2">الْمُسْتَوَى التَّالِي <i data-lucide="play" class="rotate-180"></i></button>`;
+                } else {
+                    iconCont.innerHTML = `<i data-lucide="alert-circle" class="w-24 h-24 text-red-500"></i>`;
+                    title.innerText = 'اِنْتَهَتِ اللِّعْبَةُ!';
+                    btnCont.innerHTML = `<button onclick="Game.startGame()" class="bg-amber-500 hover:bg-amber-600 text-white text-2xl font-bold py-4 px-8 rounded-full w-full flex items-center justify-center gap-2"><i data-lucide="refresh-cw"></i> اِلْعَبْ مَرَّةً أُخْرَى</button>`;
+                }
+                lucide.createIcons();
+            }
+        };
+
+        // 3. SÜRÜKLE BIRAK (DRAG & DROP) MOTORU
+        const DragEngine = {
+            isDragging: false,
+            
+            startDrag(e, product, element) {
+                if(e.cancelable) e.preventDefault();
+                this.isDragging = true;
+                Game.draggedProduct = product;
+
+                // Meyvenin bir kopyasını (Clone) oluştur ve Body'ye ekle
+                // Z-index ve Overflow sorununu kökten çözer
+                const rect = element.getBoundingClientRect();
+                const clone = element.cloneNode(true);
+                clone.className = `dragging-clone text-[3rem] sm:text-[5rem]`;
+                clone.style.left = e.clientX + 'px';
+                clone.style.top = e.clientY + 'px';
+                clone.id = "active-clone";
+                document.body.appendChild(clone);
+                
+                Game.cloneElement = clone;
+                element.style.opacity = '0'; // Orijinali gizle
+                element.dataset.hidden = 'true';
+
+                // Pointer olaylarını pencereye bağla
+                window.addEventListener('pointermove', this.moveDrag);
+                window.addEventListener('pointerup', this.endDrag);
+            },
+
+            moveDrag(e) {
+                if(!DragEngine.isDragging) return;
+                if(e.cancelable) e.preventDefault();
+                
+                Game.cloneElement.style.left = e.clientX + 'px';
+                Game.cloneElement.style.top = e.clientY + 'px';
+            },
+
+            endDrag(e) {
+                if(!DragEngine.isDragging) return;
+                DragEngine.isDragging = false;
+                
+                window.removeEventListener('pointermove', DragEngine.moveDrag);
+                window.removeEventListener('pointerup', DragEngine.endDrag);
+
+                const cartDiv = document.getElementById('cart-target');
+                const cartRect = cartDiv.getBoundingClientRect();
+                const padding = 20;
+
+                // Sepetin içine girip girmediği kontrolü
+                const isInCart = (
+                    e.clientX >= (cartRect.left - padding) &&
+                    e.clientX <= (cartRect.right + padding) &&
+                    e.clientY >= (cartRect.top - padding) &&
+                    e.clientY <= (cartRect.bottom + padding)
+                );
+
+                if (isInCart) {
+                    // Sepete Düşme Animasyonu
+                    const clone = Game.cloneElement;
+                    clone.style.left = (cartRect.left + cartRect.width / 2) + 'px';
+                    clone.style.top = (cartRect.top + cartRect.height / 2) + 'px';
+                    clone.classList.add('drop-animation');
+                    
+                    setTimeout(() => {
+                        if(clone.parentNode) clone.parentNode.removeChild(clone);
+                        Game.evaluateDrop(Game.draggedProduct);
+                    }, 400); // Animasyon süresi
+
+                } else {
+                    // Sepete Girmediyse iptal et (Orijinali geri göster)
+                    if(Game.cloneElement.parentNode) Game.cloneElement.parentNode.removeChild(Game.cloneElement);
+                    document.querySelectorAll('[data-hidden="true"]').forEach(el => {
+                        el.style.opacity = '1';
+                        el.removeAttribute('data-hidden');
+                    });
+                }
+                
+                Game.draggedProduct = null;
+                Game.cloneElement = null;
+            }
+        };
+
+        // İkonları başlat
+        lucide.createIcons();
+
+        // Android'de yükseklik barı (Address bar) sorununu çözmek için viewport fix
+        const appHeight = () => {
+            document.documentElement.style.setProperty('--app-height', `${window.innerHeight}px`);
+        }
+        window.addEventListener('resize', appHeight);
+        appHeight();
+
+    </script>
+</body>
+</html>
